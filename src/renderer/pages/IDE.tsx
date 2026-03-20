@@ -352,37 +352,49 @@ function IDEContent() {
     if (!collaboration.isActive || !collaboration.onRemoteContentChange) return;
 
     const unsub = collaboration.onRemoteContentChange(async (docName) => {
-      // Find which open tab corresponds to the docName.
-      // Easiest is to check all tabs:
-      const matchingTab = tabsRef.current.find(t => {
-        let relPath = t.path;
-        if (workspaceRootRef.current) {
-          relPath = toRelativePath(t.path, workspaceRootRef.current);
-        }
-        return relPath === docName;
-      });
+      const wsRoot = workspaceRootRef.current;
+      if (!wsRoot || !docName) return;
 
-      if (matchingTab) {
-        if (autoSave) {
-          try {
-            const content = collaboration.getFileContent(matchingTab.path, workspaceRootRef.current ?? undefined);
-            if (content !== null) {
-              await window.electronAPI.fs.writeFile(matchingTab.path, content);
-              if (hotReload) {
-                window.dispatchEvent(new CustomEvent("file-saved"));
-              }
-            }
-          } catch (err) {
-            console.error("Failed to auto-save remote change for live preview:", err);
-          }
-        } else {
-          // If autosave is off, mark tab as dirty so user knows to save manually
-          setTabs((prev) =>
-            prev.map((t) =>
-              t.path === matchingTab.path ? { ...t, isDirty: true } : t,
-            ),
+      const normalizedRoot = normalizePath(wsRoot);
+      const normalizedDocPath = normalizePath(docName).replace(/^\/+/, "");
+      const targetPath = `${normalizedRoot}/${normalizedDocPath}`;
+
+      let wroteRemoteContent = false;
+      if (autoSave || hotReload) {
+        try {
+          const content = collaboration.getFileContent(
+            targetPath,
+            workspaceRootRef.current ?? undefined,
           );
+          if (content !== null) {
+            if (
+              autoSave ||
+              shadowSaveHashes.current.get(targetPath) !== content
+            ) {
+              await window.electronAPI.fs.writeFile(targetPath, content);
+              shadowSaveHashes.current.set(targetPath, content);
+              wroteRemoteContent = true;
+            }
+          }
+        } catch (err) {
+          console.error("Failed to save remote change for live preview:", err);
         }
+      }
+
+      if (!autoSave) {
+        // If autosave is off, keep tabs dirty so user still sees unsaved state.
+        const targetNorm = targetPath.replace(/\\/g, "/").toLowerCase();
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.path.replace(/\\/g, "/").toLowerCase() === targetNorm
+              ? { ...t, isDirty: true }
+              : t,
+          ),
+        );
+      }
+
+      if (wroteRemoteContent && hotReload) {
+        window.dispatchEvent(new CustomEvent("file-saved"));
       }
     });
 
