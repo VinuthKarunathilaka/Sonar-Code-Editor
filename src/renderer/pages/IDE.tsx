@@ -356,10 +356,7 @@ function IDEContent() {
       if (!wsRoot || !docName) return;
 
       const normalizedRoot = normalizePath(wsRoot);
-      const normalizedDocPath = docName
-        .replace(/\\/g, "/")
-        .replace(/\/{2,}/g, "/")
-        .replace(/^\/+/, "");
+      const normalizedDocPath = normalizePath(docName).replace(/^\/+/, "");
       const targetPath = `${normalizedRoot}/${normalizedDocPath}`;
 
       let wroteRemoteContent = false;
